@@ -273,13 +273,13 @@ def _build_nba_session():
     return sess
 
 
-def fetch_nba_stats_table(endpoint: str, params: dict, retries: int = 3) -> pd.DataFrame:
+def fetch_nba_stats_table(endpoint: str, params: dict, retries: int = 2) -> pd.DataFrame:
     url = f"https://stats.nba.com/stats/{endpoint}"
     last_err: Exception | None = None
     for attempt in range(retries):
         try:
             sess = _build_nba_session()
-            resp = sess.get(url, params=params, timeout=45)
+            resp = sess.get(url, params=params, timeout=(5, 12))
             if resp.status_code != 200:
                 raise RuntimeError(f"[{endpoint}] HTTP {resp.status_code}")
             data = resp.json()
@@ -1263,14 +1263,21 @@ with st.sidebar:
 # ==============================================================================
 date_str = selected_date.strftime("%Y-%m-%d")
 try:
-    with st.spinner(f"Analizando partidos, lesiones, valor real (+EV) y matchups del {date_str}..."):
+    with st.status(f"Cargando datos NBA del {date_str}...", expanded=True) as status:
+        status.write("1/5 Obteniendo agenda de partidos (ESPN)...")
         games_df = fetch_daily_games(date_str)
         if games_df.empty:
+            status.update(label=f"Sin partidos NBA para el {date_str}", state="complete", expanded=False)
             st.warning(f"No hay partidos NBA programados para el {date_str}. Elige otra fecha.")
             st.stop()
 
+        status.write("2/5 Obteniendo reporte de lesionados...")
         inj_map, inj_df = fetch_live_injuries() if use_live_injuries else ({}, pd.DataFrame())
+
+        status.write("3/5 Descargando perfiles de equipos (stats.nba.com)...")
         team_df = fetch_team_profiles(season_input, date_str)
+
+        status.write("4/5 Descargando estadísticas de jugadores (stats.nba.com)...")
         cur_logs_raw, all_logs_raw = fetch_player_logs(season_input, include_prev_h2h, prev_season)
 
         cur_logs = cur_logs_raw[cur_logs_raw["GAME_DATE_DT"] < selected_date].copy()
@@ -1279,6 +1286,7 @@ try:
         market_lines = {}
         remaining_credits = None
         if odds_api_key:
+            status.write("Obteniendo líneas reales (The Odds API)...")
             try:
                 market_lines, remaining_credits = fetch_market_lines_odds_api(
                     odds_api_key,
@@ -1288,6 +1296,7 @@ try:
             except Exception as api_err:
                 st.sidebar.error(f"Error The Odds API: {api_err}")
 
+        status.write("5/5 Calculando picks y valor (+EV)...")
         picks_df = build_picks_dataframe(
             games_df=games_df,
             team_df=team_df,
@@ -1302,8 +1311,13 @@ try:
             exclude_out=exclude_out,
             odds_format=odds_format,
         )
+        status.update(label=f"Datos listos ({len(games_df)} partidos)", state="complete", expanded=False)
 except Exception as exc:
-    st.error(f"Error al cargar datos de la NBA. Intenta de nuevo en unos segundos.\n\nDetalle: `{exc}`")
+    st.error(
+        f"Error al cargar datos de la NBA. Intenta de nuevo en unos segundos.\n\n"
+        f"Detalle: `{exc}`\n\n"
+        f"Nota: Si el error es de timeout con `stats.nba.com`, es posible que `stats.nba.com` esté bloqueando las peticiones desde la IP de Streamlit Community Cloud."
+    )
     st.stop()
 
 if odds_api_key and remaining_credits is not None:
