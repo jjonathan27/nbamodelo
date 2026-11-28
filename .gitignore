@@ -1,0 +1,21 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local secrets & config (NEVER commit API keys)
+.nba_config.json
+.streamlit/secrets.toml
+*.env
+.env*
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
